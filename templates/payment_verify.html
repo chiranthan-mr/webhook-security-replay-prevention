@@ -1,0 +1,220 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Verify Payment | Webhook Security Lab</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --ink: #17272b;
+      --muted: #647477;
+      --paper: #f3f6f2;
+      --panel: #ffffff;
+      --line: #d7e0dc;
+      --green: #176f5b;
+      --green-dark: #105544;
+      --mint: #e4f2eb;
+      --amber: #805c1b;
+      --red: #a53d36;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--paper); color: var(--ink); font-family: "Aptos", "Segoe UI", sans-serif; line-height: 1.5; }
+    header { display: flex; align-items: center; justify-content: space-between; gap: 20px; padding: 18px max(24px, calc((100% - 1040px) / 2)); border-bottom: 1px solid var(--line); background: var(--panel); }
+    .brand { font-size: 15px; font-weight: 700; }
+    nav { display: flex; gap: 20px; }
+    nav a { color: var(--muted); font-size: 14px; text-decoration: none; }
+    nav a[aria-current="page"] { color: var(--green-dark); font-weight: 700; }
+    main { width: min(720px, calc(100% - 40px)); margin: 64px auto; }
+    .eyebrow { color: var(--green); font-size: 12px; font-weight: 800; text-transform: uppercase; }
+    h1 { margin: 10px 0; font-size: 34px; line-height: 1.15; }
+    .lead { max-width: 620px; color: var(--muted); }
+    .panel { margin-top: 28px; padding: 28px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); box-shadow: 0 16px 42px rgba(27, 55, 46, 0.07); }
+    .field { margin-bottom: 18px; }
+    label { display: block; margin-bottom: 7px; font-size: 14px; font-weight: 700; }
+    input { width: 100%; padding: 12px; border: 1px solid #afbfba; border-radius: 4px; background: white; color: var(--ink); font: inherit; }
+    input:focus { outline: 2px solid #75b5a2; outline-offset: 2px; }
+    button { padding: 12px 18px; border: 0; border-radius: 4px; background: var(--green); color: white; cursor: pointer; font: inherit; font-weight: 700; }
+    button:hover { background: var(--green-dark); }
+    button:disabled { cursor: wait; opacity: .65; }
+    .note { margin: 18px 0 0; padding: 12px; border-left: 3px solid #c2943c; background: #fbf5e8; color: var(--amber); font-size: 13px; }
+    .result { margin-top: 22px; padding: 16px; border: 1px solid var(--line); border-radius: 4px; background: #f6f8f6; }
+    .result[hidden] { display: none; }
+    .result h2 { margin: 0 0 6px; font-size: 18px; }
+    .result p { margin: 5px 0; }
+    .result.verified { border-color: #9dc9b7; background: var(--mint); }
+    .result.pending { border-color: #e2c888; background: #fbf5e8; }
+    .result.rejected { border-color: #e5b3ad; background: #f9e9e7; }
+    .result.unavailable { border-color: #e2c888; background: #fbf5e8; }
+    .result.simulated { border-color: #87b8a2; background: #e4f2eb; }
+    .minor { color: var(--muted); font-size: 13px; }
+    @media (max-width: 600px) {
+      header { align-items: flex-start; flex-direction: column; padding: 16px 20px; }
+      main { margin: 36px auto; }
+      h1 { font-size: 29px; }
+      .panel { padding: 20px; }
+      button { width: 100%; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">Webhook Security Lab</div>
+    <nav aria-label="Payment tools">
+      <a href="{{ streamlit_url }}/">Security monitor</a>
+      <a href="/payments">Test payment</a>
+      <a href="/payments/verify" aria-current="page">Verify payment</a>
+    </nav>
+  </header>
+  <main>
+    <div class="eyebrow">Independent server-side check</div>
+    <h1>Payment Verification Console</h1>
+    <p class="lead">Enter the Payment ID and Order ID to check Razorpay directly and compare them with the order and expected amount recorded by this application.</p>
+    <section class="panel" aria-label="Verify a payment">
+      <form id="verification-form">
+        <div class="field">
+          <label for="payment-id">Razorpay Payment ID</label>
+          <input id="payment-id" name="payment_id" autocomplete="off" required>
+        </div>
+        <div class="field">
+          <label for="order-id">Application Order ID</label>
+          <input id="order-id" name="order_id" autocomplete="off" required>
+        </div>
+        <button id="verify-button" type="submit">Verify with Razorpay</button>
+      </form>
+      <p class="note">A screenshot, a typed ID, or a Checkout success message is not proof of payment. The server independently fetches the payment record; only a captured payment matching this app's order, amount, and currency can be marked VERIFIED.</p>
+      <section id="result" class="result" aria-live="polite" aria-atomic="true" hidden>
+        <h2 id="result-outcome"></h2>
+        <p id="result-reason"></p>
+        <p id="result-amounts" class="minor"></p>
+      </section>
+    </section>
+    <section class="panel" aria-labelledby="simulation-title">
+      <div class="eyebrow">Local records only</div>
+      <h2 id="simulation-title">Local Simulation Verification Console</h2>
+      <p class="lead">Look up a Payment ID and Order ID generated by this application. This console reads stored simulation records; it cannot create a payment or verify a Razorpay transaction.</p>
+      <form id="simulation-verification-form">
+        <div class="field">
+          <label for="simulation-payment-id">SIMULATED Payment ID</label>
+          <input id="simulation-payment-id" name="payment_id" autocomplete="off" required>
+        </div>
+        <div class="field">
+          <label for="simulation-order-id">SIMULATED Order ID</label>
+          <input id="simulation-order-id" name="order_id" autocomplete="off" required>
+        </div>
+        <button id="simulation-verify-button" type="submit">Check stored simulation</button>
+      </form>
+      <p class="note">A SIMULATED - VERIFIED result confirms only a server-generated local captured record. It is not evidence that money was received.</p>
+      <section id="simulation-verification-result" class="result simulated" aria-live="polite" aria-atomic="true" hidden>
+        <h3 id="simulation-verification-outcome"></h3>
+        <p id="simulation-verification-reason"></p>
+        <p id="simulation-verification-amounts" class="minor"></p>
+      </section>
+    </section>
+  </main>
+  <script>
+    const form = document.getElementById("verification-form");
+    const button = document.getElementById("verify-button");
+    const resultBox = document.getElementById("result");
+    const outcomeText = document.getElementById("result-outcome");
+    const reasonText = document.getElementById("result-reason");
+    const amountsText = document.getElementById("result-amounts");
+
+    function formatInr(amountPaise, currency) {
+      if (!Number.isInteger(amountPaise)) return "Unavailable";
+      return `${currency || "INR"} ${(amountPaise / 100).toFixed(2)}`;
+    }
+
+    function showResult(result) {
+      const outcome = result.outcome || "VERIFICATION UNAVAILABLE";
+      outcomeText.textContent = outcome;
+      reasonText.textContent = (result.reason_code || "request_failed").replaceAll("_", " ");
+      if (result.expected_amount_paise == null && result.actual_amount_paise == null) {
+        amountsText.textContent = "Expected and provider-reported amounts are unavailable.";
+      } else {
+        amountsText.textContent = `Expected: ${formatInr(result.expected_amount_paise, result.expected_currency)} · Provider: ${formatInr(result.actual_amount_paise, result.actual_currency)}`;
+      }
+      const outcomeClass = outcome === "VERIFIED" ? "verified" : outcome === "PENDING" ? "pending" : outcome === "VERIFICATION UNAVAILABLE" || outcome === "NOT FOUND" ? "unavailable" : "rejected";
+      resultBox.className = `result ${outcomeClass}`;
+      resultBox.hidden = false;
+    }
+
+    form.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      button.disabled = true;
+      outcomeText.textContent = "Checking provider record…";
+      reasonText.textContent = "The submitted identifiers are being checked against Razorpay and the application's saved order.";
+      amountsText.textContent = "";
+      resultBox.className = "result pending";
+      resultBox.hidden = false;
+      try {
+        const response = await fetch("/api/razorpay/verify", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            payment_id: document.getElementById("payment-id").value.trim(),
+            order_id: document.getElementById("order-id").value.trim()
+          })
+        });
+        const result = await response.json().catch(() => ({}));
+        if (!response.ok && !result.outcome) {
+          result.outcome = response.status === 503 ? "VERIFICATION UNAVAILABLE" : "REJECTED";
+          result.reason_code = result.error || "request_failed";
+        }
+        showResult(result);
+      } catch (error) {
+        showResult({ outcome: "VERIFICATION UNAVAILABLE", reason_code: "could_not_reach_application" });
+      } finally {
+        button.disabled = false;
+      }
+    });
+  </script>
+  <script>
+    const simulationForm = document.getElementById("simulation-verification-form");
+    const simulationVerifyButton = document.getElementById("simulation-verify-button");
+    const simulationResult = document.getElementById("simulation-verification-result");
+    const simulationOutcomeText = document.getElementById("simulation-verification-outcome");
+    const simulationReasonText = document.getElementById("simulation-verification-reason");
+    const simulationAmountsText = document.getElementById("simulation-verification-amounts");
+
+    simulationForm.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      simulationVerifyButton.disabled = true;
+      simulationOutcomeText.textContent = "SIMULATED - CHECKING STORED RECORD";
+      simulationReasonText.textContent = "Looking up the server-generated payment and order records.";
+      simulationAmountsText.textContent = "";
+      simulationResult.className = "result simulated";
+      simulationResult.hidden = false;
+      try {
+        const response = await fetch("/api/simulation/verify", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            payment_id: document.getElementById("simulation-payment-id").value.trim(),
+            order_id: document.getElementById("simulation-order-id").value.trim()
+          })
+        });
+        const result = await response.json().catch(() => ({}));
+        let outcome = result.outcome || "SIMULATED - NOT FOUND";
+        if (!outcome.startsWith("SIMULATED -")) {
+          outcome = "SIMULATED - VERIFICATION UNAVAILABLE";
+        }
+        simulationOutcomeText.textContent = outcome;
+        simulationReasonText.textContent = outcome.slice("SIMULATED -".length).trim().replaceAll("_", " ");
+        if (result.expected_amount_paise == null && result.actual_amount_paise == null) {
+          simulationAmountsText.textContent = "No matching stored simulation amounts are available.";
+        } else {
+          simulationAmountsText.textContent = `Expected: ${formatInr(result.expected_amount_paise, result.expected_currency)} · SIMULATED record: ${formatInr(result.actual_amount_paise, result.actual_currency)}`;
+        }
+        simulationResult.className = "result simulated";
+      } catch (error) {
+        simulationOutcomeText.textContent = "SIMULATED - LOOKUP UNAVAILABLE";
+        simulationReasonText.textContent = "The local simulation records could not be checked.";
+        simulationAmountsText.textContent = "No payment was created or verified.";
+      } finally {
+        simulationVerifyButton.disabled = false;
+      }
+    });
+  </script>
+</body>
+</html>
